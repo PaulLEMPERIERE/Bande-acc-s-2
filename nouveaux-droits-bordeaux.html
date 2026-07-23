@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mon terrain a-t-il gagné des droits à bâtir ? — PLUi Bordeaux Métropole</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=Public+Sans:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#FAF8F3;
+  --ink:#182130;
+  --ink-soft:#4C5668;
+  --line:#C9CFDA;
+  --rose:#D6336C;        /* rose PLU : zones où la bande d'accès était interdite */
+  --rose-soft:#F9E3EC;
+  --vert:#1F7A4D;        /* constructible */
+  --vert-soft:#E2F2E9;
+  --amber:#B45309;
+  --amber-soft:#FCEEDC;
+  --radius:6px;
+  font-size:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:'Public Sans',system-ui,sans-serif;
+  line-height:1.55;
+  min-height:100vh;
+  display:flex;flex-direction:column;
+}
+.wrap{width:min(1180px,100%);margin:0 auto;padding:0 20px}
+
+/* ---------- Header ---------- */
+header{padding:34px 0 24px;border-bottom:1px solid var(--line)}
+.eyebrow{
+  font-family:'IBM Plex Mono',monospace;
+  font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
+  color:var(--rose);display:flex;align-items:center;gap:.6em;
+}
+.eyebrow::before{content:"";display:inline-block;width:26px;height:2px;background:var(--rose)}
+h1{
+  font-family:'Archivo',sans-serif;font-weight:900;
+  font-size:clamp(1.7rem,4.4vw,3rem);
+  line-height:1.06;letter-spacing:-.015em;margin:.45em 0 .35em;
+  max-width:20ch;
+}
+h1 em{font-style:normal;color:var(--rose)}
+.lede{color:var(--ink-soft);max-width:62ch;font-size:.98rem}
+
+/* ---------- Search ---------- */
+.searchbar{position:relative;margin:26px 0 0;max-width:640px}
+.searchbar input{
+  width:100%;padding:15px 52px 15px 18px;
+  font:inherit;font-size:1.05rem;
+  border:2px solid var(--ink);border-radius:var(--radius);
+  background:#fff;color:var(--ink);
+}
+.searchbar input:focus{outline:3px solid var(--rose);outline-offset:2px}
+.searchbar button{
+  position:absolute;right:6px;top:6px;bottom:6px;
+  border:0;border-radius:4px;background:var(--ink);color:#fff;
+  font-family:'Archivo',sans-serif;font-weight:700;font-size:.9rem;
+  padding:0 18px;cursor:pointer;
+}
+.searchbar button:hover{background:var(--rose)}
+.suggestions{
+  position:absolute;top:calc(100% + 4px);left:0;right:0;z-index:1200;
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:0 10px 30px rgba(24,33,48,.14);
+  max-height:280px;overflow:auto;display:none;
+}
+.suggestions.open{display:block}
+.suggestions button{
+  display:block;width:100%;text-align:left;padding:11px 16px;
+  border:0;background:none;font:inherit;font-size:.94rem;cursor:pointer;
+  border-bottom:1px solid #EEF0F4;color:var(--ink);
+}
+.suggestions button:hover,.suggestions button:focus{background:var(--rose-soft);outline:none}
+.suggestions .ctx{display:block;font-size:.78rem;color:var(--ink-soft)}
+.hint{font-size:.8rem;color:var(--ink-soft);margin-top:8px}
+
+/* ---------- Config banner ---------- */
+.banner{
+  margin:18px 0 0;padding:12px 16px;border-radius:var(--radius);
+  background:var(--amber-soft);border:1px solid var(--amber);
+  color:var(--amber);font-size:.86rem;max-width:640px;
+}
+.banner code{font-family:'IBM Plex Mono',monospace;font-size:.82em}
+
+/* ---------- Main split ---------- */
+main{flex:1;padding:26px 0 40px}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:22px;align-items:start}
+#map{
+  height:560px;border:2px solid var(--ink);border-radius:var(--radius);
+  background:#E9ECF1;
+}
+.legend{
+  display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;
+  font-size:.8rem;color:var(--ink-soft);
+}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.chip{width:14px;height:14px;border-radius:3px;display:inline-block}
+.chip.rose{background:var(--rose);opacity:.55;border:1px solid var(--rose)}
+.chip.parc{background:transparent;border:2px solid var(--ink)}
+
+/* ---------- Verdict panel ---------- */
+.panel{
+  border:1px solid var(--line);border-radius:var(--radius);
+  background:#fff;padding:24px;min-height:300px;
+  display:flex;flex-direction:column;gap:16px;
+}
+.panel h2{
+  font-family:'Archivo',sans-serif;font-weight:700;font-size:1rem;
+  letter-spacing:.06em;text-transform:uppercase;color:var(--ink-soft);
+}
+.state-idle p,.state p{font-size:.94rem;color:var(--ink-soft)}
+.spinner{
+  width:26px;height:26px;border:3px solid var(--line);
+  border-top-color:var(--rose);border-radius:50%;
+  animation:spin .8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spinner{animation:none}}
+
+/* Le tampon */
+.stamp{
+  align-self:center;margin:8px 0 2px;
+  font-family:'Archivo',sans-serif;font-weight:900;
+  font-size:clamp(1.15rem,2.4vw,1.5rem);
+  letter-spacing:.05em;text-transform:uppercase;text-align:center;
+  padding:.55em .9em;border:4px double currentColor;border-radius:8px;
+  transform:rotate(-4deg);line-height:1.15;
+}
+.stamp.win{color:var(--vert);background:var(--vert-soft)}
+.stamp.no{color:var(--ink-soft);background:#F1F3F6;border-style:solid;border-width:2px;transform:rotate(0)}
+.stamp.out{color:var(--amber);background:var(--amber-soft);border-style:solid;border-width:2px;transform:rotate(0)}
+
+.facts{border-top:1px dashed var(--line);padding-top:14px;display:grid;gap:9px}
+.fact{display:flex;justify-content:space-between;gap:12px;font-size:.9rem}
+.fact dt{color:var(--ink-soft)}
+.fact dd{font-family:'IBM Plex Mono',monospace;font-weight:600;text-align:right}
+.zone-tag{
+  display:inline-block;padding:.1em .5em;border-radius:4px;
+  background:var(--rose-soft);color:var(--rose);
+}
+.zone-tag.neutral{background:#F1F3F6;color:var(--ink-soft)}
+.explain{font-size:.88rem;color:var(--ink-soft)}
+.explain strong{color:var(--ink)}
+.error{color:var(--rose);font-size:.9rem}
+
+/* ---------- Footer ---------- */
+footer{border-top:1px solid var(--line);padding:18px 0 30px;font-size:.78rem;color:var(--ink-soft)}
+footer p{max-width:90ch}
+
+@media (max-width:840px){
+  .grid{grid-template-columns:1fr}
+  #map{height:400px}
+  header{padding-top:24px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <p class="eyebrow">PLUi de Bordeaux Métropole · recours contentieux</p>
+    <h1>Votre terrain vient-il de gagner <em>des droits à bâtir</em>&nbsp;?</h1>
+    <p class="lede">
+      Le PLUi de Bordeaux Métropole interdisait la création de bandes d'accès et de servitudes
+      de passage pour desservir une construction en second rang sur environ
+      70&nbsp;000 terrains. Cette règle a été contestée devant le tribunal administratif.
+      Entrez votre adresse&nbsp;: si votre parcelle se situe dans l'une des zones concernées,
+      l'annulation de cette interdiction lui rend des possibilités de division et de construction.
+    </p>
+    <div class="searchbar">
+      <input id="addr" type="text" autocomplete="off" spellcheck="false"
+             placeholder="12 rue des Acacias, Eysines" aria-label="Votre adresse">
+      <button id="go">Vérifier</button>
+      <div class="suggestions" id="sugg" role="listbox"></div>
+    </div>
+    <p class="hint">Vous pouvez aussi cliquer directement sur la carte pour tester un point.</p>
+  </div>
+</header>
+
+<main>
+  <div class="wrap grid">
+    <div>
+      <div id="map" role="application" aria-label="Carte des zones concernées"></div>
+      <div class="legend">
+        <span><i class="chip rose"></i> Zones où la bande d'accès était interdite</span>
+        <span><i class="chip parc"></i> Votre parcelle</span>
+      </div>
+    </div>
+
+    <aside class="panel" id="panel" aria-live="polite">
+      <h2>Diagnostic</h2>
+      <div class="state state-idle" id="stateIdle">
+        <p>Aucune adresse testée pour l'instant. Saisissez une adresse dans l'une des
+        28&nbsp;communes de Bordeaux Métropole, ou cliquez sur la carte.</p>
+      </div>
+      <div class="state" id="stateLoading" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Interrogation du Géoportail de l'urbanisme…</p>
+      </div>
+      <div class="state" id="stateResult" hidden></div>
+    </aside>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><strong>Avertissement.</strong> Cet outil fournit une information indicative fondée sur les
+    données publiques du Géoportail de l'urbanisme (zonage du PLUi 3.1 de Bordeaux Métropole) et sur
+    la portée du jugement obtenu. Il ne constitue pas un certificat d'urbanisme. La constructibilité
+    effective d'un terrain dépend de l'ensemble des règles applicables (implantations, emprise,
+    végétalisation, servitudes, réseaux…). Pour une analyse de votre parcelle&nbsp;:
+    <a href="https://vv.guide" style="color:var(--rose)">Villes Vivantes</a>.</p>
+  </div>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* =====================================================================
+   CONFIGURATION — à ajuster avant mise en ligne
+   ===================================================================== */
+const CONFIG = {
+  // Identifiant de partition du PLUi de Bordeaux Métropole sur le GPU
+  // (DU_ + SIREN de l'EPCI). Vérifiable sur geoportail-urbanisme.gouv.fr.
+  PARTITION: "DU_243300316",
+
+  // Règle de lecture des libellés de zones du PLUi 3.1 :
+  //   un « - » dans le libellé  → bandes d'accès INTERDITES  (ex. UM5-1L35)
+  //   une « * » dans le libellé → bandes d'accès AUTORISÉES  (ex. UP12*2L50)
+  // Aucun des deux → règle non codée dans le libellé (zones N, A, AU…).
+
+  // Textes du verdict — à adapter selon le dispositif du jugement.
+  TXT_WIN_TITLE: "Nouveaux droits à bâtir",
+  TXT_WIN: "Votre parcelle se situe en zone {zone}, où le PLUi interdisait la création " +
+           "de toute nouvelle bande d'accès ou servitude de passage. Suite au jugement, " +
+           "cette interdiction est levée : un terrain en second rang peut de nouveau être " +
+           "desservi et devenir constructible.",
+  TXT_NO: "Votre parcelle se situe en zone {zone}, où la création de bandes d'accès " +
+          "était déjà autorisée par le PLUi. Le jugement ne change rien pour votre " +
+          "terrain — la desserte d'une construction en second rang y était déjà possible.",
+  TXT_OTHER: "Votre parcelle se situe en zone {zone}. Le libellé de cette zone ne code " +
+          "pas la règle des bandes d'accès : elle n'est pas visée par l'interdiction " +
+          "générale contestée. Vérifiez le règlement de zone pour connaître les " +
+          "conditions de desserte applicables.",
+  TXT_OUT: "Cette adresse ne se situe pas dans le périmètre du PLUi de Bordeaux Métropole. " +
+           "Le jugement ne concerne pas ce territoire.",
+
+  MAP_CENTER: [44.8578, -0.5717],
+  MAP_ZOOM: 11,
+  OVERLAY_MIN_ZOOM: 13,   // charge la « carte rose » à partir de ce zoom
+  WFS: "https://data.geopf.fr/wfs/ows",
+  APICARTO: "https://apicarto.ign.fr/api",
+  BAN: "https://api-adresse.data.gouv.fr/search/"
+};
+
+/* ===================================================================== */
+const $ = id => document.getElementById(id);
+// Statut bandes d'accès d'après le libellé de zone :
+// "-" → interdit · "*" → autorisé · sinon → non codé
+function accessStatus(lib){
+  if (!lib) return "autre";
+  if (lib.includes("-")) return "interdit";
+  if (lib.includes("*")) return "autorise";
+  return "autre";
+}
+
+/* ---------- Carte ---------- */
+const map = L.map("map", { zoomControl:true }).setView(CONFIG.MAP_CENTER, CONFIG.MAP_ZOOM);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {
+  attribution:'© OpenStreetMap · © CARTO · Zonage : Géoportail de l\'urbanisme (IGN)',
+  maxZoom:19
+}).addTo(map);
+
+const overlayGroup = L.layerGroup().addTo(map);   // carte rose (WFS par emprise)
+const resultGroup  = L.layerGroup().addTo(map);   // parcelle + zone du point testé
+const loadedKeys = new Set();
+
+const roseStyle = { color:"#D6336C", weight:1, fillColor:"#D6336C", fillOpacity:.28 };
+const zoneStyleWin = { color:"#1F7A4D", weight:2, dashArray:"6 4", fillColor:"#1F7A4D", fillOpacity:.10 };
+const zoneStyleNo  = { color:"#4C5668", weight:2, dashArray:"6 4", fillOpacity:.05 };
+const parcStyle = { color:"#182130", weight:3, fillOpacity:0 };
+
+/* Chargement de la « carte rose » sur l'emprise visible (WFS GPU) */
+async function loadOverlay(){
+  if (map.getZoom() < CONFIG.OVERLAY_MIN_ZOOM) return;
+  const b = map.getBounds();
+  const key = [b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]
+              .map(v=>v.toFixed(3)).join(",");
+  if (loadedKeys.has(key)) return;
+  loadedKeys.add(key);
+
+  // Filtre CQL : partition + emprise. Le filtrage par libellé se fait côté client
+  // (les listes IN très longues fragilisent l'URL).
+  const cql = `partition='${CONFIG.PARTITION}' AND BBOX(the_geom,` +
+              `${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()},'EPSG:4326')`;
+  const url = CONFIG.WFS + "?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature" +
+              "&TYPENAMES=wfs_du:zone_urba&OUTPUTFORMAT=application/json" +
+              "&SRSNAME=EPSG:4326&COUNT=1500&CQL_FILTER=" + encodeURIComponent(cql);
+  try{
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    const gj = await r.json();
+    const feats = (gj.features||[]).filter(f => accessStatus(f.properties?.libelle) === "interdit");
+    if (feats.length){
+      L.geoJSON({type:"FeatureCollection",features:feats}, {
+        style:roseStyle, interactive:false
+      }).addTo(overlayGroup);
+    }
+  }catch(e){ console.warn("Chargement WFS zonage impossible :", e); }
+}
+map.on("moveend", loadOverlay);
+map.on("click", e => diagnose(e.latlng.lng, e.latlng.lat, null));
+
+/* ---------- Autocomplétion BAN ---------- */
+let tAuto;
+$("addr").addEventListener("input", () => {
+  clearTimeout(tAuto);
+  const q = $("addr").value.trim();
+  if (q.length < 4){ $("sugg").classList.remove("open"); return; }
+  tAuto = setTimeout(async () => {
+    try{
+      const r = await fetch(CONFIG.BAN + "?limit=6&lat=44.85&lon=-0.58&q=" + encodeURIComponent(q));
+      const d = await r.json();
+      const box = $("sugg"); box.innerHTML = "";
+      (d.features||[]).forEach(f => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.innerHTML = f.properties.name +
+          '<span class="ctx">' + f.properties.postcode + " " + f.properties.city + "</span>";
+        b.onclick = () => {
+          $("addr").value = f.properties.label;
+          box.classList.remove("open");
+          diagnose(f.geometry.coordinates[0], f.geometry.coordinates[1], f.properties);
+        };
+        box.appendChild(b);
+      });
+      box.classList.toggle("open", (d.features||[]).length > 0);
+    }catch(e){ /* silencieux */ }
+  }, 250);
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest(".searchbar")) $("sugg").classList.remove("open");
+});
+$("go").onclick = search;
+$("addr").addEventListener("keydown", e => { if (e.key === "Enter") search(); });
+
+async function search(){
+  const q = $("addr").value.trim();
+  if (!q) return;
+  setState("loading");
+  try{
+    const r = await fetch(CONFIG.BAN + "?limit=1&lat=44.85&lon=-0.58&q=" + encodeURIComponent(q));
+    const d = await r.json();
+    if (!d.features?.length) return showError("Adresse introuvable. Précisez la commune.");
+    const f = d.features[0];
+    $("addr").value = f.properties.label;
+    diagnose(f.geometry.coordinates[0], f.geometry.coordinates[1], f.properties);
+  }catch(e){ showError("Le service d'adresse est indisponible. Réessayez."); }
+}
+
+/* ---------- Diagnostic au point ---------- */
+async function diagnose(lon, lat, addrProps){
+  setState("loading");
+  resultGroup.clearLayers();
+  const geom = encodeURIComponent(JSON.stringify({type:"Point",coordinates:[lon,lat]}));
+  try{
+    const [zr, pr] = await Promise.all([
+      fetch(CONFIG.APICARTO + "/gpu/zone-urba?geom=" + geom).then(r=>r.json()),
+      fetch(CONFIG.APICARTO + "/cadastre/parcelle?geom=" + geom).then(r=>r.json()).catch(()=>null)
+    ]);
+
+    const zones = (zr.features||[]).filter(f => f.properties?.partition === CONFIG.PARTITION);
+    // Repli : si la partition configurée ne matche pas, on garde toutes les zones renvoyées
+    const zone = zones[0] || (zr.features||[])[0];
+    const inBM = zones.length > 0;
+
+    const parc = pr?.features?.[0];
+    if (parc) resultGroup.addLayer(L.geoJSON(parc, {style:parcStyle}));
+
+    let verdict, lib = zone?.properties?.libelle || "—";
+    if (!zr.features?.length || !inBM) verdict = "out";
+    else {
+      const st = accessStatus(lib);
+      verdict = st === "interdit" ? "win" : (st === "autorise" ? "no" : "other");
+    }
+
+    if (zone && verdict !== "out"){
+      resultGroup.addLayer(L.geoJSON(zone, {style: verdict==="win" ? zoneStyleWin : zoneStyleNo}));
+    }
+    const marker = L.circleMarker([lat,lon], {
+      radius:7, color:"#182130", weight:2,
+      fillColor: verdict==="win" ? "#1F7A4D" : (verdict==="no" ? "#4C5668" : "#B45309"),
+      fillOpacity:1
+    });
+    resultGroup.addLayer(marker);
+    if (parc) map.fitBounds(L.geoJSON(parc).getBounds().pad(1.5));
+    else map.setView([lat,lon], 17);
+
+    renderResult(verdict, lib, zone, parc, addrProps);
+  }catch(e){
+    console.error(e);
+    showError("Impossible d'interroger le Géoportail de l'urbanisme. Réessayez dans un instant.");
+  }
+}
+
+/* ---------- Rendu du panneau ---------- */
+function setState(s){
+  $("stateIdle").hidden = s !== "idle";
+  $("stateLoading").hidden = s !== "loading";
+  $("stateResult").hidden = s !== "result";
+}
+function showError(msg){
+  $("stateResult").innerHTML = '<p class="error">' + msg + "</p>";
+  setState("result");
+}
+function renderResult(verdict, lib, zone, parc, addr){
+  const el = $("stateResult");
+  const zoneTag = verdict==="win"
+    ? '<span class="zone-tag">' + lib + "</span>"
+    : '<span class="zone-tag neutral">' + lib + "</span>";
+  const facts = [];
+  if (addr?.city || zone?.properties?.nomfic) facts.push(["Commune", addr?.city || "—"]);
+  facts.push(["Zone PLUi", lib]);
+  if (parc){
+    const p = parc.properties;
+    facts.push(["Parcelle", (p.section||"") + " " + (p.numero||"")]);
+    if (p.contenance) facts.push(["Surface", p.contenance + " m²"]);
+  }
+  const factsHtml = facts.map(([k,v]) =>
+    '<div class="fact"><dt>'+k+'</dt><dd>'+v+'</dd></div>').join("");
+
+  let stamp, text;
+  if (verdict === "win"){
+    stamp = '<div class="stamp win">' + CONFIG.TXT_WIN_TITLE + '</div>';
+    text  = CONFIG.TXT_WIN;
+  } else if (verdict === "no"){
+    stamp = '<div class="stamp no">Bandes d\'accès déjà autorisées</div>';
+    text  = CONFIG.TXT_NO;
+  } else if (verdict === "other"){
+    stamp = '<div class="stamp no">Zone non visée</div>';
+    text  = CONFIG.TXT_OTHER;
+  } else {
+    stamp = '<div class="stamp out">Hors Bordeaux Métropole</div>';
+    text  = CONFIG.TXT_OUT;
+  }
+  el.innerHTML = stamp +
+    '<p class="explain">' + text.replace("{zone}", zoneTag) + '</p>' +
+    '<dl class="facts">' + factsHtml + '</dl>';
+  setState("result");
+}
+</script>
+</body>
+</html>
